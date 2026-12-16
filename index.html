@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checker</title>
+<style>
+  :root{color-scheme:dark;--bg:#0a0e14;--card:#121721;--line:#1f2633;--txt:#c9d1d9;--mut:#7d8590;--grn:#3fb950;--red:#f85149;--yel:#d29922;--acc:#2f81f7}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.55 ui-monospace,Menlo,monospace;background:radial-gradient(1200px 600px at 50% -10%,#16202e,var(--bg));color:var(--txt);padding:24px;min-height:100vh}
+  .wrap{max-width:820px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:.5px}
+  .sub{color:var(--mut);font-size:12px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 8px 30px #0006}
+  label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);margin:10px 0 4px}
+  textarea,input{width:100%;background:#0a0e14;border:1px solid var(--line);border-radius:8px;padding:9px;color:var(--txt);font:inherit;transition:border .15s}
+  textarea:focus,input:focus{outline:none;border-color:var(--acc)}
+  textarea{min-height:150px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:110px}
+  button{cursor:pointer;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;transition:.15s}
+  .go{background:linear-gradient(135deg,#2f81f7,#3fb950);color:#fff;width:100%;margin-top:12px}
+  .go:hover{filter:brightness(1.12)}
+  .go:disabled{opacity:.45;cursor:not-allowed;filter:none}
+  .ghost{background:var(--line);color:var(--txt);font-weight:400;font-size:12px;padding:6px 10px;margin-top:8px}
+  #out{font-size:12px;max-height:430px;overflow:auto;white-space:pre-wrap;background:#0a0e14;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:40px}
+  .ok{color:var(--grn)}.bad{color:var(--red)}.warn{color:var(--yel)}.dim{color:var(--mut)}
+  .stat{display:flex;gap:14px;font-size:12px;margin-bottom:8px}.stat b{font-size:15px}
+  .empty{color:var(--mut)}
+</style></head><body><div class="wrap">
+<h1>💳 Checker</h1>
+<div class="sub">PAN|MM|AAAA|CVV · auth real vía PaymentIntent</div>
+
+<div class="card">
+  <label>Tarjetas (una por línea)</label>
+  <textarea id="lista" placeholder="5154620035042280|04|2033|517&#10;5154620027532108|06|2026|835"></textarea>
+  <div class="row">
+    <div><label>Paralelo</label><input id="w" type="number" value="3" min="1" max="8"></div>
+  </div>
+  <button class="go" id="go">Chequear</button>
+  <button class="ghost" id="copy">Copiar resultados</button>
+</div>
+
+<div class="card">
+  <div class="stat"><span>Total <b id="sT">0</b></span><span class="ok">Vivas <b id="sO">0</b></span><span class="bad">Muertas <b id="sB">0</b></span></div>
+  <div id="out" class="empty">Sin resultados.</div>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), out=$('out');
+let buf='',c={t:0,o:0,b:0};
+const reset=()=>{out.innerHTML='';out.className='';buf='';c={t:0,o:0,b:0};$('sT').textContent=$('sO').textContent=$('sB').textContent='0';};
+const add=(txt,cls)=>{buf+=txt+'\n';const d=document.createElement('div');d.className=cls;d.textContent=txt;out.appendChild(d);out.scrollTop=out.scrollHeight;};
+const stat=(k)=>{c[k]++;$('sT').textContent=c.t;$('sO').textContent=c.o;$('sB').textContent=c.b;};
+
+function parse(t){return t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const[pan,m,an,cvv]=l.split('|').map(s=>s&&s.trim());return{l,pan,m:+m,an:+an,cvv};});}
+
+async function check(x){
+  try{
+    const r=await fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pan:x.pan,m:x.m,an:x.an,cvv:x.cvv})});
+    const j=await r.json();
+    if(j.ok){add(`${x.l} | ✅ ${j.code||'aprobada'}`, 'ok');stat('o');}
+    else if(j.live){add(`${x.l} | ❌ ${j.code}${j.msg?' — '+j.msg:''}`,'bad');stat('b');}
+    else{add(`${x.l} | ⛔ ${j.code} ${j.msg||''}`,'bad');stat('b');}
+  }catch(e){add(`${x.l} | ⚠️ ${e.message}`,'warn');}
+}
+
+async function run(){
+  reset();const cards=parse($('lista').value);if(!cards.length){out.textContent='Pega tarjetas primero.';return;}
+  const w=Math.max(1,+$('w').value||2);let i=0;$('go').disabled=true;
+  const one=async()=>{while(i<cards.length){await check(cards[i++]);}};
+  await Promise.all(Array.from({length:w},one));
+  add(`\n[+] ${c.o}/${c.t} vivas`,'dim');$('go').disabled=false;
+}
+$('go').onclick=run;
+$('copy').onclick=()=>{navigator.clipboard.writeText(buf).then(()=>{$('copy').textContent='✓';setTimeout(()=>$('copy').textContent='Copiar resultados',1200);});};
+</script>
+</body></html>
